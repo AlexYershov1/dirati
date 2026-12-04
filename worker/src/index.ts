@@ -55,6 +55,7 @@ export default {
       const body = (await req.json()) as Record<string, unknown>;
       if (url.pathname === '/api/extract') return json(await extract(body, env));
       if (url.pathname === '/api/edit') return json(await edit(body, env));
+      if (url.pathname === '/api/rooms') return json(await nameRooms(body, env));
       return json({ error: 'Not found' }, 404);
     } catch (e) {
       const err = e as Error & { status?: number };
@@ -326,6 +327,46 @@ async function extract(body: Record<string, unknown>, env: Env) {
   const area = rooms.reduce((s: number, rm: any) => s + polyArea(rm.polygon), 0);
   const notes = `Found ${walls.length} walls, ${openings.length} doors/windows and ${rooms.length} rooms (~${Math.round(area)} m²). ${r.notes || ''}`.trim();
   return { plan: { version: 1, walls, openings, rooms, items: [] }, metersPerPixel: mpp, notes };
+}
+
+// ============================================================ /api/rooms
+// The walls were already found by code in the browser; the AI only names each space.
+
+const ROOMS_SYSTEM = `You label rooms on an architect's apartment floor plan.
+You get the plan image and a numbered list of spaces that were already detected, each with a point (pixel x,y in the image) that lies inside it, plus its size.
+For each space, read the label written in it (plans are often in Hebrew; the drawing may be rotated) and look at the drawn fixtures (bed, sofa, toilet, bathtub, shower, sink, stove, stairs, elevator).
+Return an English name for each: Living room, Kitchen, Dining area, Bedroom, Master bedroom, Kids room, Safe room (Mamad), Bathroom, Toilet, Shower room, Laundry, Hallway, Entrance, Storage, Balcony, Stairwell, Elevator, Shaft.
+Building parts that are not the apartment (stairwell, elevator, shared corridor, shafts) must still be named so the user can delete them.
+floorMaterial: "tile" for bathrooms, toilets, showers, laundry, balconies, kitchens, stairwells; "wood" for living rooms and bedrooms; otherwise "tile".
+Translations: סלון=Living room, מטבח=Kitchen, פינת אוכל=Dining area, חדר שינה=Bedroom, חדר הורים=Master bedroom, ממ"ד=Safe room (Mamad), אמבטיה/חדר רחצה=Bathroom, שירותים=Toilet, מקלחת=Shower room, מרפסת=Balcony, מבואה/מעבר=Hallway, מחסן=Storage, כביסה=Laundry, חדר מדרגות=Stairwell, מעלית=Elevator.`;
+
+const ROOMS_TOOL: ToolSpec = {
+  name: 'name_rooms',
+  description: 'Name each detected space.',
+  schema: {
+    type: 'object',
+    required: ['rooms'],
+    properties: {
+      rooms: { type: 'array', items: { type: 'object', required: ['n', 'name'], properties: { n: { type: 'integer' }, name: { type: 'string' }, floorMaterial: { type: 'string', enum: ['wood', 'tile', 'marble', 'concrete', 'carpet'] } } } },
+    },
+  },
+};
+
+async function nameRooms(body: Record<string, unknown>, env: Env) {
+  const image = String(body.image || '');
+  if (!image.startsWith('data:image/')) throw new HttpError(400, 'Missing image');
+  if (image.length > 5_000_000) throw new HttpError(413, 'Image too large');
+  const rooms = Array.isArray(body.rooms) ? (body.rooms as any[]).slice(0, 60) : [];
+  if (!rooms.length) return { rooms: [] };
+  const list = rooms.map((r) => `#${Number(r.n)}: point (${Math.round(r.x)}, ${Math.round(r.y)}), ${Number(r.areaM2).toFixed(1)} m², ${Number(r.widthM).toFixed(1)} x ${Number(r.depthM).toFixed(1)} m`).join('\n');
+  const r = await askJSON(
+    env,
+    ROOMS_SYSTEM,
+    { imageDataUrl: image, text: `Image size: ${Number(body.width)} x ${Number(body.height)} pixels.${body.hint ? `\nUser notes about this apartment: ${String(body.hint).slice(0, 1500)}` : ''}\nSpaces:\n${list}\nName every space.` },
+    ROOMS_TOOL,
+    4000,
+  );
+  return { rooms: Array.isArray(r.rooms) ? r.rooms : [] };
 }
 
 // ============================================================ /api/edit
