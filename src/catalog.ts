@@ -99,6 +99,14 @@ export const CATALOG: CatalogEntry[] = [
     ],
   },
   {
+    key: 'tv_wall', name: 'Wall-mounted TV (55")', category: 'Living', emoji: '📺',
+    size: { w: 1.23, d: 0.06, h: 0.71 }, color: '#111111', accent: '#2b2b2b', elevation: 0.95,
+    parts: [
+      box([0, 0.5, -0.1], [1, 1, 0.8], 'accent'),
+      box([0, 0.5, 0.35], [0.97, 0.94, 0.15]),
+    ],
+  },
+  {
     key: 'bookshelf', name: 'Bookshelf', category: 'Living', emoji: '📚',
     size: { w: 0.9, d: 0.35, h: 2.0 }, color: '#d8c3a5', accent: '#5b6c8f',
     parts: [
