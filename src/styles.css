@@ -183,3 +183,8 @@ kbd { background: #f0ede7; border: 1px solid var(--line); border-radius: 4px; pa
   .row { flex-wrap: wrap; }
   .btn { min-height: 36px; }
 }
+
+/* ---------- other devices / people saving the same design ---------- */
+.banner.info { background: var(--accent-soft); border-bottom-color: #bcd8cd; }
+.banner.conflict { background: #fde9e5; border-bottom-color: #f3c3b8; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.banner.conflict span { flex: 1 1 260px; }
