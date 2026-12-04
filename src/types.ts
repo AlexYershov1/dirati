@@ -45,6 +45,8 @@ export interface Item {
   z: number;
   rotation: number; // degrees around Y
   color?: string;
+  /** second color, e.g. a kitchen cabinet's countertop */
+  accent?: string;
   // Optional override of catalog size (meters)
   size?: { w: number; d: number; h: number };
   label?: string;

@@ -23,6 +23,10 @@ const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 export function baseHeight(item: Item, items: Item[]): number {
   const entry = CATALOG_BY_KEY[item.type];
   if (entry?.elevation != null) return entry.elevation;
+  if (entry?.inNiche) {
+    const host = nicheHost(item, items);
+    if (host) return itemSize(host).h * CATALOG_BY_KEY[host.type].niche!.at;
+  }
   if (!entry?.onSurface) return 0;
   let top = 0;
   for (const o of items) {
@@ -31,10 +35,23 @@ export function baseHeight(item: Item, items: Item[]): number {
     // item centre in the other item's local (unrotated) frame
     const a = (o.rotation * Math.PI) / 180;
     const dx = item.x - o.x, dz = item.z - o.z;
-    const lx = dx * Math.cos(a) - dz * Math.sin(a), lz = dx * Math.sin(a) + dz * Math.cos(a);
+    const lx = dx * Math.cos(a) + dz * Math.sin(a), lz = -dx * Math.sin(a) + dz * Math.cos(a);
     if (Math.abs(lx) <= w / 2 && Math.abs(lz) <= d / 2) top = Math.max(top, h);
   }
   return top;
+}
+
+/** The niche cabinet (tall oven / fridge cabinet) whose footprint contains this item's centre, if any. */
+export function nicheHost(item: Item, items: Item[]): Item | undefined {
+  return items.find((o) => {
+    const fits = CATALOG_BY_KEY[o.type]?.niche?.fits;
+    if (o.id === item.id || !fits || fits !== CATALOG_BY_KEY[item.type]?.inNiche) return false;
+    const { w, d } = itemSize(o);
+    const a = (o.rotation * Math.PI) / 180;
+    const dx = item.x - o.x, dz = item.z - o.z;
+    const lx = dx * Math.cos(a) + dz * Math.sin(a), lz = -dx * Math.sin(a) + dz * Math.cos(a);
+    return Math.abs(lx) <= w / 2 && Math.abs(lz) <= d / 2;
+  });
 }
 
 function ItemMesh({ item }: { item: Item }) {
@@ -45,7 +62,7 @@ function ItemMesh({ item }: { item: Item }) {
   if (!entry) return null;
   const { w, d, h } = itemSize(item);
   const main = item.color || entry.color;
-  const accent = entry.accent || '#444444';
+  const accent = item.accent || entry.accent || '#444444';
 
   const onDown = (e: ThreeEvent<PointerEvent>) => {
     const st = useStore.getState();
@@ -73,7 +90,16 @@ function ItemMesh({ item }: { item: Item }) {
     (e.target as Element).releasePointerCapture(e.pointerId);
     drag.current = null;
     if (sceneRefs.controls) sceneRefs.controls.enabled = true;
-    useStore.getState().endLive();
+    // an oven or fridge dropped onto a niche cabinet slides right into the niche
+    const st = useStore.getState();
+    const me = st.plan.items.find((i) => i.id === item.id);
+    const host = me && entry.inNiche ? nicheHost(me, st.plan.items) : undefined;
+    if (host) {
+      const a = (host.rotation * Math.PI) / 180, { d } = itemSize(host), my = itemSize(me!).d;
+      const fwd = (d - my) / 2; // front faces flush with the cabinet front
+      st.live([{ op: 'updateItem', id: item.id, changes: { x: host.x - Math.sin(a) * fwd, z: host.z + Math.cos(a) * fwd, rotation: host.rotation } }]);
+    }
+    st.endLive();
   };
 
   return (
@@ -83,6 +109,7 @@ function ItemMesh({ item }: { item: Item }) {
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
+      onClick={(e) => e.stopPropagation()} // keep the floor underneath from taking the selection
     >
       {entry.parts.map((part, i) => (
         <PartMesh key={i} part={part} w={w} d={d} h={h} main={main} accent={accent} selected={selected} />

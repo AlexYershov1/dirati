@@ -4,6 +4,8 @@ import { wallLength } from '../lib/ops';
 import type { FloorMaterial } from '../types';
 
 const PALETTE = ['#f3f1ec', '#ffffff', '#e8e1d5', '#d9cbb5', '#c7b299', '#9fb1a3', '#7d9a8c', '#a9bccf', '#6f87a6', '#2f4858', '#e7c6b5', '#c98f7a', '#b55a4c', '#3b3b3b'];
+// white quartz, light marble, beige stone, concrete grey, graphite, black, light oak, walnut
+const COUNTERTOPS = ['#f7f6f2', '#ece9e2', '#d8cfc0', '#a3a29e', '#5c5c5c', '#1f1f1f', '#c9a46e', '#6b4a2e'];
 const FLOORS: FloorMaterial[] = ['wood', 'tile', 'marble', 'concrete', 'carpet'];
 
 function Num({ label, value, onChange, step = 0.05, min, max }: { label: string; value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number }) {
@@ -15,10 +17,10 @@ function Num({ label, value, onChange, step = 0.05, min, max }: { label: string;
   );
 }
 
-function Swatches({ value, onPick }: { value?: string; onPick: (c: string) => void }) {
+function Swatches({ value, onPick, palette = PALETTE }: { value?: string; onPick: (c: string) => void; palette?: string[] }) {
   return (
     <div className="swatches">
-      {PALETTE.map((c) => (
+      {palette.map((c) => (
         <button key={c} className={`swatch ${value === c ? 'on' : ''}`} style={{ background: c }} onClick={() => onPick(c)} title={c} />
       ))}
       <input type="color" value={value || '#ffffff'} onChange={(e) => onPick(e.target.value)} title="Custom color" />
@@ -127,6 +129,12 @@ export function Properties() {
         </div>
         <div className="label">Color</div>
         <Swatches value={it.color || entry?.color} onPick={(color) => upd({ color })} />
+        {entry?.accent && (
+          <>
+            <div className="label">{entry.accentLabel || 'Second color'}</div>
+            <Swatches value={it.accent || entry.accent} onPick={(accent) => upd({ accent })} palette={entry.accentLabel === 'Countertop' ? COUNTERTOPS : undefined} />
+          </>
+        )}
         <div className="row wrap">
           <button className="btn small" onClick={() => dispatch([{ op: 'addItem', item: { ...it, id: undefined, x: it.x + 0.3, z: it.z + 0.3 } }])}>Duplicate</button>
           <button className="btn small danger" onClick={() => dispatch([{ op: 'removeItem', id: it.id }])}>Remove</button>

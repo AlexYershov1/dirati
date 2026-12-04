@@ -24,6 +24,9 @@ export interface CatalogEntry {
   elevation?: number; // meters above floor
   surface?: boolean; // other things (a TV, a lamp…) can stand on top of it
   onSurface?: boolean; // stands on top of a surface item when placed over one
+  accentLabel?: string; // what the second color is called in the editor (e.g. "Countertop")
+  niche?: { at: number; fits: 'oven' | 'fridge' }; // open niche for an appliance; its floor is at this fraction of the height
+  inNiche?: 'oven' | 'fridge'; // an appliance that slots into a matching niche cabinet when dropped on one
 }
 
 const box = (p: Part['p'], d: Part['d'], c: Part['c'] = 'main'): Part => ({ s: 'box', p, d, c });
@@ -222,7 +225,7 @@ export const CATALOG: CatalogEntry[] = [
   // ---------- Kitchen ----------
   {
     key: 'kitchen_base', name: 'Base cabinet + counter', category: 'Kitchen', emoji: '🧱',
-    size: { w: 0.6, d: 0.6, h: 0.9 }, color: '#ffffff', accent: '#3a3a3a',
+    size: { w: 0.6, d: 0.6, h: 0.9 }, color: '#ffffff', accent: '#3a3a3a', accentLabel: 'Countertop', surface: true,
     parts: [box([0, 0.08, 0.02], [1, 0.1, 0.92], '#2a2a2a'), box([0, 0.5, 0], [1, 0.84, 1]), box([0, 0.97, 0.02], [1.0, 0.05, 1.04], 'accent')],
   },
   {
@@ -232,28 +235,64 @@ export const CATALOG: CatalogEntry[] = [
   },
   {
     key: 'sink', name: 'Sink cabinet', category: 'Kitchen', emoji: '🚰',
-    size: { w: 0.8, d: 0.6, h: 0.9 }, color: '#ffffff', accent: '#3a3a3a',
+    size: { w: 0.8, d: 0.6, h: 0.9 }, color: '#ffffff', accent: '#3a3a3a', accentLabel: 'Countertop',
     parts: [box([0, 0.5, 0], [1, 0.84, 1]), box([0, 0.97, 0.02], [1, 0.05, 1.04], 'accent'), box([0, 0.98, 0.05], [0.6, 0.06, 0.6], '#c7ccd1'), cyl([0, 1.1, -0.35], [0.05, 0.25, 0.05], '#c7ccd1')],
   },
   {
     key: 'stove', name: 'Oven + cooktop', category: 'Kitchen', emoji: '🔥',
-    size: { w: 0.6, d: 0.6, h: 0.9 }, color: '#d7d9dc', accent: '#111111',
+    size: { w: 0.6, d: 0.6, h: 0.9 }, color: '#d7d9dc', accent: '#111111', accentLabel: 'Cooktop & door',
     parts: [box([0, 0.5, 0], [1, 0.9, 1]), box([0, 0.45, 0.5], [0.8, 0.4, 0.02], 'accent'), box([0, 0.97, 0], [1, 0.05, 1], 'accent')],
   },
   {
     key: 'fridge', name: 'Fridge', category: 'Kitchen', emoji: '🧊',
-    size: { w: 0.7, d: 0.7, h: 1.9 }, color: '#d7d9dc', accent: '#8a8d91',
+    size: { w: 0.7, d: 0.7, h: 1.9 }, color: '#d7d9dc', accent: '#8a8d91', inNiche: 'fridge',
     parts: [box([0, 0.5, 0], [1, 1, 1]), box([0, 0.62, 0.5], [1, 0.005, 0.02], 'accent'), box([0.4, 0.75, 0.52], [0.03, 0.15, 0.04], 'accent')],
   },
   {
     key: 'dishwasher', name: 'Dishwasher', category: 'Kitchen', emoji: '🍽️',
-    size: { w: 0.6, d: 0.6, h: 0.9 }, color: '#d7d9dc', accent: '#3a3a3a',
+    size: { w: 0.6, d: 0.6, h: 0.9 }, color: '#d7d9dc', accent: '#3a3a3a', accentLabel: 'Countertop', surface: true,
     parts: [box([0, 0.5, 0], [1, 0.9, 1]), box([0, 0.97, 0.02], [1, 0.05, 1.04], 'accent')],
   },
   {
     key: 'kitchen_island', name: 'Kitchen island', category: 'Kitchen', emoji: '🏝️',
-    size: { w: 2.0, d: 1.0, h: 0.92 }, color: '#5f6f63', accent: '#eae6df',
+    size: { w: 2.0, d: 1.0, h: 0.92 }, color: '#5f6f63', accent: '#eae6df', accentLabel: 'Countertop', surface: true,
     parts: [box([0, 0.47, 0], [0.96, 0.92, 0.85]), box([0, 0.97, 0], [1, 0.06, 1], 'accent')],
+  },
+  {
+    key: 'cooktop', name: 'Cooktop (on a counter)', category: 'Kitchen', emoji: '🍳',
+    size: { w: 0.6, d: 0.52, h: 0.04 }, color: '#151515', accent: '#5a5a5a', onSurface: true,
+    parts: [
+      box([0, 0.5, 0], [1, 1, 1]),
+      ...[[-0.25, -0.22], [0.25, -0.22], [-0.25, 0.22], [0.25, 0.22]].map(([x, z]) => cyl([x, 1.05, z], [0.32, 0.1, 0.37], 'accent')),
+    ],
+  },
+  {
+    key: 'tall_oven', name: 'Tall cabinet – oven niche', category: 'Kitchen', emoji: '🗄️',
+    size: { w: 0.6, d: 0.6, h: 2.2 }, color: '#ffffff', niche: { at: 0.8 / 2.2, fits: 'oven' },
+    parts: [
+      box([0, 0.4 / 2.2, 0], [1, 0.8 / 2.2, 1]), // cabinets below the oven
+      box([0, 1.8 / 2.2, 0], [1, 0.8 / 2.2, 1]), // cabinets above
+      box([-0.485, 0.5, 0], [0.03, 0.6 / 2.2, 1]), box([0.485, 0.5, 0], [0.03, 0.6 / 2.2, 1]), // niche sides
+      box([0, 0.5, -0.48], [0.94, 0.6 / 2.2, 0.04]), // niche back
+      box([0, 0.4 / 2.2, 0.505], [0.004, 0.75 / 2.2, 0.01], '#d0d0d0'), box([0, 1.8 / 2.2, 0.505], [0.004, 0.75 / 2.2, 0.01], '#d0d0d0'), // door gaps
+    ],
+  },
+  {
+    key: 'tall_fridge', name: 'Tall cabinet – fridge niche', category: 'Kitchen', emoji: '🗄️',
+    size: { w: 0.76, d: 0.7, h: 2.3 }, color: '#ffffff', niche: { at: 0, fits: 'fridge' },
+    parts: [
+      box([0, 2.11 / 2.3, 0], [1, 0.38 / 2.3, 1]), // cabinet above the fridge
+      box([-0.487, 0.96 / 2.3, 0], [0.026, 1.92 / 2.3, 1]), box([0.487, 0.96 / 2.3, 0], [0.026, 1.92 / 2.3, 1]), // side panels
+    ],
+  },
+  {
+    key: 'built_in_oven', name: 'Built-in oven', category: 'Kitchen', emoji: '♨️',
+    size: { w: 0.56, d: 0.55, h: 0.59 }, color: '#2b2b2b', accent: '#c7ccd1', inNiche: 'oven',
+    parts: [
+      box([0, 0.5, 0], [1, 1, 1]),
+      box([0, 0.42, 0.505], [0.8, 0.55, 0.01], '#0d0d0d'), // door glass
+      box([0, 0.85, 0.53], [0.7, 0.04, 0.04], 'accent'), // handle
+    ],
   },
   {
     key: 'range_hood', name: 'Range hood', category: 'Kitchen', emoji: '💨',

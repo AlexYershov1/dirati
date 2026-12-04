@@ -50,6 +50,7 @@ function normItem(i: Partial<Item> & { type: string; x: number; z: number }): It
     z: clampNum(i.z, 0),
     rotation: clampNum(i.rotation, 0, -3600, 3600),
     ...(i.color ? { color: i.color } : {}),
+    ...(i.accent ? { accent: i.accent } : {}),
     ...(i.size ? { size: i.size } : {}),
     ...(i.label ? { label: i.label } : {}),
   };
