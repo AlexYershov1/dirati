@@ -21,7 +21,7 @@ export interface Env {
 
 const DEFAULT_MODELS: Record<string, string> = {
   anthropic: 'claude-sonnet-5-5',
-  groq: 'meta-llama/llama-4-scout-17b-16e-instruct',
+  groq: 'qwen/qwen3.8-27b', // Groq's vision model (Llama 4 Scout was retired July 2026)
   xai: 'grok-4',
 };
 
@@ -168,8 +168,10 @@ async function askJSON(env: Env, system: string, userContent: { text: string; im
     headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
     body: JSON.stringify({
       model,
-      max_tokens: maxTokens,
+      max_tokens: provider === 'groq' ? Math.min(maxTokens, 8192) : maxTokens,
       response_format: { type: 'json_object' },
+      // Groq reasoning models must not return raw <think> text in JSON mode
+      ...(provider === 'groq' ? { reasoning_format: 'parsed' } : {}),
       messages: [{ role: 'system', content: system }, { role: 'user', content: parts }],
     }),
   });

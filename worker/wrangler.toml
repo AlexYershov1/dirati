@@ -4,13 +4,13 @@ compatibility_date = "2026-11-01"
 
 [vars]
 # "anthropic" (Claude), "groq" or "xai" (Grok)
-AI_PROVIDER = "anthropic"
-AI_MODEL = "claude-sonnet-5-5"
+AI_PROVIDER = "groq"
+AI_MODEL = "qwen/qwen3.8-27b"
 # Your Firebase project id (Project settings → General)
-FIREBASE_PROJECT_ID = "REPLACE_WITH_FIREBASE_PROJECT_ID"
+FIREBASE_PROJECT_ID = "dirati-6ab35"
 # Where the app is served from. Add your GitHub Pages origin (no path!) + local dev.
 ALLOWED_ORIGINS = "https://alexyershov1.github.io,http://localhost:5173"
 
 # Secrets are NOT stored here. Set them once with:
-#   npx wrangler secret put ANTHROPIC_API_KEY
-# (or GROQ_API_KEY / XAI_API_KEY if you switch provider)
+#   npx wrangler secret put GROQ_API_KEY
+# (or ANTHROPIC_API_KEY / XAI_API_KEY if you switch provider)

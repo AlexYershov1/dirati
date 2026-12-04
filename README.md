@@ -75,7 +75,7 @@ cd worker
 npm install
 npx wrangler login                     # free Cloudflare account
 # edit wrangler.toml → FIREBASE_PROJECT_ID = "<your firebase project id>"
-npx wrangler secret put ANTHROPIC_API_KEY     # paste the key when asked
+npx wrangler secret put GROQ_API_KEY          # paste the key when asked
 npx wrangler deploy                    # prints https://dirati-ai.<you>.workers.dev
 ```
 
