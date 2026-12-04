@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AuthGate, useSession } from './components/AuthGate';
-import { LeftPanel } from './components/LeftPanel';
+import { FurnitureSection, LeftPanel, ToolHint, ToolsSection } from './components/LeftPanel';
 import { Properties } from './components/Properties';
 import { ChatPanel } from './components/ChatPanel';
 import { ImportDialog, PeopleDialog, ProjectsDialog } from './components/Dialogs';
@@ -10,6 +10,26 @@ import { useStore } from './store';
 import { listProjects, loadProject, saveProject } from './lib/projects';
 import { samplePlan } from './lib/sample';
 import { aiConfigured } from './lib/ai';
+
+const MOBILE_QUERY = '(max-width: 760px), (max-height: 500px) and (max-width: 1000px)';
+function useIsMobile() {
+  const [m, setM] = useState(() => window.matchMedia(MOBILE_QUERY).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(MOBILE_QUERY);
+    const f = () => setM(mq.matches);
+    mq.addEventListener('change', f);
+    return () => mq.removeEventListener('change', f);
+  }, []);
+  return m;
+}
+
+type Sheet = 'tools' | 'furniture' | 'chat' | 'props';
+const SHEETS: { id: Sheet; icon: string; label: string }[] = [
+  { id: 'tools', icon: '🧱', label: 'Build' },
+  { id: 'furniture', icon: '🛋️', label: 'Furniture' },
+  { id: 'chat', icon: '✨', label: 'Ask AI' },
+  { id: 'props', icon: '🎨', label: 'Edit' },
+];
 
 export default function App() {
   return (
@@ -23,6 +43,9 @@ function Workspace() {
   const session = useSession();
   const [dialog, setDialog] = useState<'import' | 'projects' | 'people' | null>(null);
   const [rightTab, setRightTab] = useState<'chat' | 'props'>('chat');
+  const mobile = useIsMobile();
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const mode = useStore((s) => s.mode);
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
   const name = useStore((s) => s.projectName);
   const dirty = useStore((s) => s.dirty);
@@ -50,7 +73,25 @@ function Workspace() {
   }, []);
 
   // switch to the properties tab when something is selected
-  useEffect(() => { if (selection) setRightTab('props'); }, [selection]);
+  useEffect(() => {
+    if (!selection) return;
+    setRightTab('props');
+    // phone: follow the selection only if the AI/edit sheet is already open (don't cover the thing being dragged)
+    setSheet((cur) => (cur === 'chat' || cur === 'props' ? 'props' : cur));
+  }, [selection]);
+
+  const removeSelected = () => {
+    const s = st();
+    const sel = s.selection;
+    if (!sel) return;
+    const op = { wall: 'removeWall', opening: 'removeOpening', item: 'removeItem', room: 'removeRoom' }[sel.kind] as 'removeWall';
+    s.dispatch([{ op, id: sel.id }]);
+  };
+  const rotateSelected = () => {
+    const s = st();
+    const it = s.selection?.kind === 'item' ? s.plan.items.find((i) => i.id === s.selection!.id) : null;
+    if (it) s.dispatch([{ op: 'updateItem', id: it.id, changes: { rotation: (it.rotation + 90) % 360 } }]);
+  };
 
   // ---- autosave, 2s after the last change
   const saving = useRef(false);
@@ -127,18 +168,18 @@ function Workspace() {
   return (
     <div className="app">
       <header className="top">
-        <div className="brand">🏠 Dirati</div>
+        <div className="brand">🏠<span className="lbl"> Dirati</span></div>
         <input className="pname" value={name} onChange={(e) => st().setName(e.target.value)} />
         <span className={`save ${saveState}`}>
-          {saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Save failed' : dirty ? 'Unsaved' : session.localMode ? 'Saved in this browser' : 'Saved'}
+          {saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Save failed' : dirty ? 'Unsaved' : session.localMode && !mobile ? 'Saved in this browser' : 'Saved'}
         </span>
         <div className="spacer" />
         <button className="btn" disabled={!canUndo} onClick={() => st().undo()} title="Undo (Ctrl+Z)">↶</button>
         <button className="btn" disabled={!canRedo} onClick={() => st().redo()} title="Redo">↷</button>
-        <button className="btn" onClick={() => setDialog('projects')}>📁 Designs</button>
-        {session.isAdmin && <button className="btn" onClick={() => setDialog('people')}>👥 People</button>}
+        <button className="btn" onClick={() => setDialog('projects')} title="Designs">📁<span className="lbl"> Designs</span></button>
+        {session.isAdmin && <button className="btn" onClick={() => setDialog('people')} title="People">👥<span className="lbl"> People</span></button>}
         {!session.localMode && (
-          <button className="btn" onClick={() => session.signOut()} title={session.email ?? ''}>Sign out</button>
+          <button className="btn" onClick={() => session.signOut()} title={`Sign out ${session.email ?? ''}`}>{mobile ? '⏏' : 'Sign out'}</button>
         )}
       </header>
 
@@ -147,8 +188,8 @@ function Workspace() {
       )}
       {!aiConfigured && <div className="banner">The AI server isn't connected yet (VITE_AI_WORKER_URL). Manual editing works; see README step 4.</div>}
 
-      <div className="main">
-        <LeftPanel onImport={() => setDialog('import')} />
+      <div className={`main ${mobile ? 'mobile' : ''}`}>
+        {!mobile && <LeftPanel onImport={() => setDialog('import')} />}
 
         <div className="viewport" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
           <Scene />
@@ -180,14 +221,53 @@ function Workspace() {
           </div>
         </div>
 
-        <aside className="right">
-          <div className="tabs">
-            <button className={rightTab === 'chat' ? 'on' : ''} onClick={() => setRightTab('chat')}>✨ Ask AI</button>
-            <button className={rightTab === 'props' ? 'on' : ''} onClick={() => setRightTab('props')}>🎨 Edit selected</button>
+        {!mobile && (
+          <aside className="right">
+            <div className="tabs">
+              <button className={rightTab === 'chat' ? 'on' : ''} onClick={() => setRightTab('chat')}>✨ Ask AI</button>
+              <button className={rightTab === 'props' ? 'on' : ''} onClick={() => setRightTab('props')}>🎨 Edit selected</button>
+            </div>
+            {rightTab === 'chat' ? <ChatPanel /> : <Properties />}
+          </aside>
+        )}
+
+        {mobile && !sheet && mode !== 'select' && <div className="float-hint"><ToolHint compact /></div>}
+        {mobile && !sheet && mode === 'select' && selection && (
+          <div className="sel-bar">
+            <span className="muted">{selection.kind === 'item' ? 'Furniture' : selection.kind === 'opening' ? 'Door / window' : selection.kind === 'room' ? 'Floor' : 'Wall'} selected</span>
+            <button className="btn small primary" onClick={() => setSheet('props')}>🎨 Edit</button>
+            {selection.kind === 'item' && <button className="btn small" onClick={rotateSelected}>↻</button>}
+            <button className="btn small danger" onClick={removeSelected}>🗑</button>
+            <button className="btn small" onClick={() => st().select(null)}>✕</button>
           </div>
-          {rightTab === 'chat' ? <ChatPanel /> : <Properties />}
-        </aside>
+        )}
+        {mobile && sheet && (
+          <div className={`sheet ${sheet === 'chat' ? 'tall' : ''}`}>
+            <div className="sheet-head">
+              <b>{SHEETS.find((x) => x.id === sheet)!.icon} {SHEETS.find((x) => x.id === sheet)!.label}</b>
+              <button className="btn small" onClick={() => setSheet(null)} aria-label="Close">✕</button>
+            </div>
+            <div className="sheet-body">
+              {sheet === 'tools' && <ToolsSection onImport={() => { setSheet(null); setDialog('import'); }} onPicked={() => setSheet(null)} />}
+              {sheet === 'furniture' && <section><FurnitureSection onAdded={() => setSheet(null)} /></section>}
+              {sheet === 'chat' && <ChatPanel />}
+              {sheet === 'props' && <Properties />}
+            </div>
+          </div>
+        )}
       </div>
+
+      {mobile && (
+        <nav className="bottom-nav">
+          {SHEETS.map((x) => (
+            <button key={x.id} className={sheet === x.id ? 'on' : ''} onClick={() => setSheet(sheet === x.id ? null : x.id)}>
+              <span className="ic">{x.icon}</span>
+              <span>{x.label}</span>
+              {x.id === 'props' && selection && <i className="dot" />}
+            </button>
+          ))}
+        </nav>
+      )}
 
       {dialog === 'import' && <ImportDialog onClose={() => setDialog(null)} />}
       {dialog === 'projects' && <ProjectsDialog onClose={() => setDialog(null)} onOpened={() => requestFit()} />}
