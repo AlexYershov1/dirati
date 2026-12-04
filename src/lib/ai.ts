@@ -42,7 +42,7 @@ export function aiEdit(plan: Plan, message: string, history: ChatMessage[], sele
       message,
       history: history.slice(-10).map((m) => ({ role: m.role, text: m.text })),
       selection,
-      catalog: CATALOG.map((c) => `${c.key}: ${c.name}, ${c.size.w}x${c.size.d}x${c.size.h}${c.elevation ? `, mounted at ${c.elevation}m` : ''}`),
+      catalog: CATALOG.map((c) => `${c.key}: ${c.name}, ${c.size.w}x${c.size.d}x${c.size.h}${c.elevation ? `, mounted at ${c.elevation}m` : ''}${c.onSurface ? ', stands on a TV unit/dresser: give it the same x,z as that piece' : ''}`),
     },
     token,
   );
