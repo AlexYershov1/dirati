@@ -47,3 +47,11 @@ export function aiEdit(plan: Plan, message: string, history: ChatMessage[], sele
     token,
   );
 }
+
+export interface RoomToName { n: number; x: number; y: number; areaM2: number; widthM: number; depthM: number }
+export interface NamedRoom { n: number; name: string; floorMaterial?: 'wood' | 'tile' | 'marble' | 'concrete' | 'carpet' }
+
+/** Ask the vision model only to NAME already-detected rooms (much easier than drawing walls). */
+export function nameRooms(image: { dataUrl: string; width: number; height: number }, rooms: RoomToName[], hint: string, token: string | null) {
+  return call<{ rooms: NamedRoom[] }>('/api/rooms', { image: image.dataUrl, width: image.width, height: image.height, rooms, hint }, token);
+}
