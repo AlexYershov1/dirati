@@ -33,7 +33,8 @@ export function samplePlan(): Plan {
     items: [
       { id: 'i_sofa', type: 'sofa', x: 2.5, z: 3.6, rotation: 180 },
       { id: 'i_ct', type: 'coffee_table', x: 2.5, z: 2.5, rotation: 0 },
-      { id: 'i_tv', type: 'tv_unit', x: 2.5, z: 0.4, rotation: 0 },
+      { id: 'i_tvu', type: 'tv_cabinet', x: 2.5, z: 0.4, rotation: 0 },
+      { id: 'i_tv', type: 'tv', x: 2.5, z: 0.4, rotation: 0 },
       { id: 'i_rug', type: 'rug', x: 2.5, z: 2.6, rotation: 0 },
       { id: 'i_bed', type: 'bed_double', x: 8, z: 1.3, rotation: 0 },
       { id: 'i_ns1', type: 'nightstand', x: 6.8, z: 0.4, rotation: 0 },
