@@ -111,9 +111,11 @@ function ItemMesh({ item }: { item: Item }) {
       onPointerUp={onUp}
       onClick={(e) => e.stopPropagation()} // keep the floor underneath from taking the selection
     >
-      {entry.parts.map((part, i) => (
-        <PartMesh key={i} part={part} w={w} d={d} h={h} main={main} accent={accent} selected={selected} />
-      ))}
+      <group scale={[item.flip ? -1 : 1, 1, 1]}>
+        {(entry.partsFor ? entry.partsFor(item, { w, d, h }) : entry.parts).map((part, i) => (
+          <PartMesh key={i} part={part} w={w} d={d} h={h} main={main} accent={accent} selected={selected} />
+        ))}
+      </group>
       {selected && (
         <mesh position={[0, 0.01 - base, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[w + 0.1, d + 0.1]} />

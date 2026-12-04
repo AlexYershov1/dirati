@@ -51,6 +51,8 @@ function normItem(i: Partial<Item> & { type: string; x: number; z: number }): It
     rotation: clampNum(i.rotation, 0, -3600, 3600),
     ...(i.color ? { color: i.color } : {}),
     ...(i.accent ? { accent: i.accent } : {}),
+    ...(i.flip ? { flip: true } : {}),
+    ...(i.seatDepth ? { seatDepth: clampNum(i.seatDepth, 0.6, 0.2, 3) } : {}),
     ...(i.size ? { size: i.size } : {}),
     ...(i.label ? { label: i.label } : {}),
   };
@@ -132,7 +134,9 @@ export function applyOps(plan: Plan, ops: Op[]): { plan: Plan; errors: string[] 
         case 'updateItem': {
           const i = p.items.find((x) => x.id === op.id);
           if (!i) throw new Error(`item ${op.id} not found`);
-          Object.assign(i, normItem({ ...i, ...op.changes, id: i.id }));
+          const next = normItem({ ...i, ...op.changes, id: i.id });
+          for (const k of Object.keys(i)) if (!(k in next)) delete (i as unknown as Record<string, unknown>)[k]; // e.g. un-mirroring
+          Object.assign(i, next);
           break;
         }
         case 'removeItem':

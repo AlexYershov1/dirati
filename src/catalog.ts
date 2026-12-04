@@ -27,6 +27,22 @@ export interface CatalogEntry {
   accentLabel?: string; // what the second color is called in the editor (e.g. "Countertop")
   niche?: { at: number; fits: 'oven' | 'fridge' }; // open niche for an appliance; its floor is at this fraction of the height
   inNiche?: 'oven' | 'fridge'; // an appliance that slots into a matching niche cabinet when dropped on one
+  /** Parts that depend on per-item settings (e.g. a corner sofa's seat depth); falls back to `parts`. */
+  partsFor?: (item: { seatDepth?: number }, size: { w: number; d: number; h: number }) => Part[];
+  /** Shows a separate "Seat depth" field: the depth stays the length of the L's short side. */
+  hasSeatDepth?: boolean;
+}
+
+/** Corner sofa: the seat depth is set apart from the depth, so the L's short side can be made longer or shorter on its own. */
+function cornerSofaParts(item: { seatDepth?: number }, s: { w: number; d: number; h: number }): Part[] {
+  const f = Math.min(Math.max((item.seatDepth ?? s.d / 2) / s.d, 0.2), 0.95); // seat depth as a fraction of the L's length
+  const back = Math.min(0.12 / s.d, f * 0.25);
+  return [
+    box([0, 0.27, -0.5 + f / 2], [1, 0.3, f]),
+    box([0, 0.6, -0.5 + back / 2], [1, 0.6, back]),
+    box([0.33, 0.27, f / 2], [0.34, 0.3, 1 - f]),
+    box([0.46, 0.6, 0.0], [0.08, 0.6, 1]),
+  ];
 }
 
 const box = (p: Part['p'], d: Part['d'], c: Part['c'] = 'main'): Part => ({ s: 'box', p, d, c });
@@ -59,6 +75,7 @@ export const CATALOG: CatalogEntry[] = [
   {
     key: 'corner_sofa', name: 'Corner sofa', category: 'Living', emoji: '🛋️',
     size: { w: 2.6, d: 1.8, h: 0.85 }, color: '#b9a690', accent: '#3b3b3b',
+    partsFor: cornerSofaParts, hasSeatDepth: true,
     parts: [
       box([0, 0.27, -0.25], [1, 0.3, 0.5]),
       box([0, 0.6, -0.45], [1, 0.6, 0.1]),

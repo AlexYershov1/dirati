@@ -47,6 +47,10 @@ export interface Item {
   color?: string;
   /** second color, e.g. a kitchen cabinet's countertop */
   accent?: string;
+  /** Mirror the piece left-right (e.g. a corner sofa with the chaise on the other side). */
+  flip?: boolean;
+  /** Corner sofa: depth of the main seat (m); the item's depth is the length of the L's short side. */
+  seatDepth?: number;
   // Optional override of catalog size (meters)
   size?: { w: number; d: number; h: number };
   label?: string;

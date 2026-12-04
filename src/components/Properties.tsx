@@ -123,9 +123,16 @@ export function Properties() {
           <Num label="Depth" value={size.d} onChange={(d) => upd({ size: { ...size, d } })} />
           <Num label="Height" value={size.h} onChange={(h) => upd({ size: { ...size, h } })} />
         </div>
+        {entry?.hasSeatDepth && (
+          <div className="row">
+            <Num label="Seat depth" value={it.seatDepth ?? +(size.d / 2).toFixed(2)} onChange={(seatDepth) => upd({ seatDepth })} />
+            <span style={{ fontSize: 12, color: "#777", alignSelf: "end" }}>Depth = length of the L's short side</span>
+          </div>
+        )}
         <div className="row">
           <Num label="Rotation°" value={it.rotation} step={15} onChange={(rotation) => upd({ rotation })} />
           <button className="btn small" onClick={() => upd({ rotation: (it.rotation + 90) % 360 })}>↻ 90°</button>
+          <button className="btn small" title="Mirror left-right" onClick={() => upd({ flip: !it.flip })}>⇋ Mirror</button>
         </div>
         <div className="label">Color</div>
         <Swatches value={it.color || entry?.color} onPick={(color) => upd({ color })} />
