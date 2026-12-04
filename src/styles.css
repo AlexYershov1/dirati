@@ -123,6 +123,20 @@ kbd { background: #f0ede7; border: 1px solid var(--line); border-radius: 4px; pa
 .plist li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .plist li > :first-child { flex: 1; }
 .linklike { border: none; background: none; text-align: left; color: var(--accent); font-weight: 600; padding: 0; }
+.tree { list-style: none; padding: 0; margin: 0; }
+.tree .tree { margin-left: 14px; padding-left: 8px; border-left: 2px solid var(--line); }
+.trow { display: flex; align-items: center; gap: 8px; padding: 7px 4px; border-bottom: 1px solid var(--line); border-radius: 6px; }
+.trow.current { background: var(--accent-soft); }
+.twisty { width: 22px; flex: none; text-align: center; border: none; background: none; padding: 0; color: var(--muted, #888); font-size: 14px; }
+button.twisty { cursor: pointer; color: inherit; }
+.tname { flex: 1; min-width: 0; }
+.tname .linklike { overflow-wrap: anywhere; }
+.tag { margin-left: 6px; font-size: 11px; padding: 1px 6px; border-radius: 8px; background: var(--accent); color: #fff; vertical-align: middle; }
+.tbtns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 760px) {
+  .trow { flex-wrap: wrap; }
+  .tbtns { width: 100%; padding-left: 30px; justify-content: flex-start; }
+}
 
 @media (max-width: 900px) {
   .left { width: 200px; }

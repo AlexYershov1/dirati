@@ -4,7 +4,10 @@ import { prepareFloorPlan, type PreparedImage } from '../lib/importPlan';
 import { extractPlanFromImage, nameRooms } from '../lib/ai';
 import { detectWalls, type DetectResult } from '../lib/detectWalls';
 import { planFromDetection, type RoomLabel } from '../lib/planFromDetection';
-import { addPerson, deleteProject, listPeople, listProjects, loadProject, removePerson, type AllowedPerson, type ProjectSummary } from '../lib/projects';
+import {
+  addPerson, deleteTree, descendantsOf, forkProject, listPeople, listProjects, loadProject, mergeIntoParent, removePerson, saveProject,
+  type AllowedPerson, type ProjectSummary,
+} from '../lib/projects';
 import { emptyPlan } from '../types';
 import { samplePlan } from '../lib/sample';
 import { requestFit } from '../three/sceneRefs';
@@ -152,9 +155,25 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
 }
 
 // ---------------------------------------------------------------- Projects
+/** A design's current content: the in-memory state when it's the open one (saved first), otherwise from storage. */
+async function contentOf(id: string) {
+  const s = useStore.getState();
+  if (s.projectId === id) {
+    if (s.dirty) {
+      await saveProject({ id, name: s.projectName, plan: s.plan, underlay: s.underlay, chat: s.chat });
+      s.markSaved();
+    }
+    return { name: s.projectName, plan: s.plan, underlay: s.underlay, chat: s.chat };
+  }
+  return loadProject(id);
+}
+
 export function ProjectsDialog({ onClose, onOpened }: { onClose: () => void; onOpened: () => void }) {
   const [list, setList] = useState<ProjectSummary[] | null>(null);
   const [err, setErr] = useState('');
+  const [busy, setBusy] = useState('');
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const currentId = useStore((s) => s.projectId);
   const refresh = () => listProjects().then(setList).catch((e) => setErr(e.message));
   useEffect(() => { refresh(); }, []);
 
@@ -172,6 +191,77 @@ export function ProjectsDialog({ onClose, onOpened }: { onClose: () => void; onO
     useStore.getState().load({ id: null, name, plan: emptyPlan(), underlay: null });
     onClose();
   };
+  const run = async (label: string, job: () => Promise<void>) => {
+    setErr(''); setBusy(label);
+    try { await job(); } catch (e) { setErr((e as Error).message); refresh(); } finally { setBusy(''); }
+  };
+
+  const byId = new Map((list ?? []).map((p) => [p.id, p]));
+  const kids = (id: string) => (list ?? []).filter((c) => c.parentId === id).sort((a, b) => a.name.localeCompare(b.name));
+  const roots = (list ?? []).filter((p) => !p.parentId || !byId.has(p.parentId));
+
+  const fork = (p: ProjectSummary) => run(`Forking "${p.name}"…`, async () => {
+    const name = prompt(`Name for the new sub design of "${p.name}":`, `${p.name} – option ${kids(p.id).length + 1}`);
+    if (!name) return;
+    const c = await contentOf(p.id);
+    const id = await forkProject(p.id, name, c);
+    useStore.getState().load({ id, name, plan: c.plan, underlay: c.underlay, chat: c.chat });
+    onOpened(); onClose();
+  });
+
+  const merge = (p: ProjectSummary) => run(`Merging "${p.name}"…`, async () => {
+    const parent = byId.get(p.parentId!)!;
+    const all = descendantsOf(parent.id, list!);
+    const others = all.length - 1;
+    if (!confirm(`Keep "${p.name}" as "${parent.name}"?\n\n"${parent.name}" will be replaced by this version, and all its sub designs (${p.name}${others ? ` and ${others} other${others > 1 ? 's' : ''}` : ''}) will be deleted. This can't be undone.`)) return;
+    const c = await contentOf(p.id);
+    const id = await mergeIntoParent(p.id, c);
+    const merged = await loadProject(id);
+    useStore.getState().load({ id, name: merged.name, plan: merged.plan, underlay: merged.underlay, chat: merged.chat });
+    onOpened(); onClose();
+  });
+
+  const remove = (p: ProjectSummary) => run(`Deleting "${p.name}"…`, async () => {
+    const subs = descendantsOf(p.id, list!);
+    if (!confirm(`Delete "${p.name}"${subs.length ? ` and its ${subs.length} sub design${subs.length > 1 ? 's' : ''}` : ''} permanently?`)) return;
+    await deleteTree(p.id);
+    const gone = new Set([p.id, ...subs.map((d) => d.id)]);
+    if (currentId && gone.has(currentId)) {
+      // the open design is gone: show its parent, or start fresh
+      if (p.parentId && byId.has(p.parentId)) { const q = await loadProject(p.parentId); useStore.getState().load({ id: q.id, name: q.name, plan: q.plan, underlay: q.underlay, chat: q.chat }); }
+      else useStore.getState().load({ id: null, name: 'New design', plan: emptyPlan(), underlay: null });
+    }
+    refresh();
+  });
+
+  const toggle = (id: string) => setCollapsed((c) => { const n = new Set(c); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+
+  const node = (p: ProjectSummary, depth: number): ReactNode => {
+    const children = kids(p.id);
+    const closed = collapsed.has(p.id);
+    const isChild = !!p.parentId && byId.has(p.parentId);
+    return (
+      <li key={p.id} className={depth ? 'sub' : ''}>
+        <div className={`trow${p.id === currentId ? ' current' : ''}`}>
+          {children.length ? (
+            <button className="twisty" onClick={() => toggle(p.id)} aria-label={closed ? 'Expand' : 'Collapse'}>{closed ? '▸' : '▾'}</button>
+          ) : <span className="twisty" aria-hidden>{depth ? '└' : '•'}</span>}
+          <div className="tname">
+            <button className="linklike" onClick={() => open(p.id)}>{p.name}</button>
+            {p.id === currentId && <span className="tag">open</span>}
+            {closed && <span className="muted small"> · {descendantsOf(p.id, list!).length} sub designs</span>}
+            <div className="muted small">{p.updatedAt ? new Date(p.updatedAt).toLocaleString() : ''}{p.updatedBy ? ` · ${p.updatedBy}` : ''}</div>
+          </div>
+          <div className="tbtns">
+            <button className="btn small" disabled={!!busy} onClick={() => fork(p)} title="Make a copy under this design to try another idea">⑂ Fork</button>
+            {isChild && <button className="btn small primary" disabled={!!busy} onClick={() => merge(p)} title={`Use this version for "${byId.get(p.parentId!)?.name}" and drop the other options`}>⤴ Merge</button>}
+            <button className="btn small danger" disabled={!!busy} onClick={() => remove(p)}>Delete</button>
+          </div>
+        </div>
+        {children.length > 0 && !closed && <ul className="tree">{children.map((c) => node(c, depth + 1))}</ul>}
+      </li>
+    );
+  };
 
   return (
     <Modal title="Designs" onClose={onClose}>
@@ -183,18 +273,12 @@ export function ProjectsDialog({ onClose, onOpened }: { onClose: () => void; onO
           onClose();
         }}>Try the sample apartment</button>
       </div>
+      <p className="muted small">⑂ <b>Fork</b> makes a sub design to try an idea. When you've picked the best option, <b>⤴ Merge</b> it: it replaces its parent and the other options are deleted.</p>
       {err && <p className="error">{err}</p>}
+      {busy && <p className="muted">{busy}</p>}
       {!list && <p>Loading…</p>}
       {list && !list.length && <p className="muted">No saved designs yet.</p>}
-      <ul className="plist">
-        {list?.map((p) => (
-          <li key={p.id}>
-            <button className="linklike" onClick={() => open(p.id)}>{p.name}</button>
-            <span className="muted small">{p.updatedAt ? new Date(p.updatedAt).toLocaleString() : ''}{p.updatedBy ? ` · ${p.updatedBy}` : ''}</span>
-            <button className="btn small danger" onClick={async () => { if (confirm(`Delete "${p.name}" permanently?`)) { await deleteProject(p.id); refresh(); } }}>Delete</button>
-          </li>
-        ))}
-      </ul>
+      <ul className="tree root">{roots.map((p) => node(p, 0))}</ul>
     </Modal>
   );
 }

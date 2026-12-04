@@ -11,6 +11,8 @@ export interface ProjectSummary {
   name: string;
   updatedAt: number;
   updatedBy?: string;
+  /** set on a sub design (fork): the design it was forked from */
+  parentId?: string;
 }
 
 export interface ProjectData {
@@ -24,7 +26,7 @@ export interface ProjectData {
 // Firestore docs are capped at 1MB, so the floor-plan image lives in its own sub-document.
 const LS_KEY = 'dirati.local.projects';
 
-function lsAll(): Record<string, ProjectData & { updatedAt: number }> {
+function lsAll(): Record<string, ProjectData & { updatedAt: number; parentId?: string }> {
   try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch { return {}; }
 }
 function lsWrite(all: Record<string, unknown>) {
@@ -33,12 +35,12 @@ function lsWrite(all: Record<string, unknown>) {
 
 export async function listProjects(): Promise<ProjectSummary[]> {
   if (!firebaseConfigured) {
-    return Object.values(lsAll()).map((p) => ({ id: p.id, name: p.name, updatedAt: p.updatedAt })).sort((a, b) => b.updatedAt - a.updatedAt);
+    return Object.values(lsAll()).map((p) => ({ id: p.id, name: p.name, updatedAt: p.updatedAt, parentId: p.parentId })).sort((a, b) => b.updatedAt - a.updatedAt);
   }
   const snap = await getDocs(query(collection(db!, 'projects'), orderBy('updatedAt', 'desc')));
   return snap.docs.map((d) => {
     const v = d.data();
-    return { id: d.id, name: v.name, updatedAt: (v.updatedAt as Timestamp)?.toMillis?.() ?? 0, updatedBy: v.updatedBy };
+    return { id: d.id, name: v.name, updatedAt: (v.updatedAt as Timestamp)?.toMillis?.() ?? 0, updatedBy: v.updatedBy, parentId: v.parentId ?? undefined };
   });
 }
 
@@ -75,7 +77,7 @@ export function watchProject(id: string, onRemote: (info: { by?: string; deleted
   if (!firebaseConfigured) return () => {};
   return onSnapshot(doc(db!, 'projects', id), (snap) => {
     if (snap.metadata.hasPendingWrites) return;
-    if (!snap.exists()) { onRemote({ deleted: true }); return; }
+    if (!snap.exists()) { if (!selfDeleted.has(id)) onRemote({ deleted: true }); return; }
     const v = snap.data();
     latestRemote.set(id, v.rev);
     if (!knownRev.has(id) || v.rev === knownRev.get(id) || (v.rev && myRevs.has(v.rev))) return;
@@ -88,11 +90,16 @@ export function overrideRemote(id: string) {
   knownRev.set(id, latestRemote.get(id));
 }
 
-export async function saveProject(p: { id: string | null; name: string; plan: Plan; underlay: Underlay | null; chat: ChatMessage[] }): Promise<string> {
+export async function saveProject(p: {
+  id: string | null; name: string; plan: Plan; underlay: Underlay | null; chat: ChatMessage[];
+  /** only used when creating a new design: makes it a sub design of this one */
+  parentId?: string;
+}): Promise<string> {
   const id = p.id ?? newId('p');
   if (!firebaseConfigured) {
     const all = lsAll();
-    all[id] = { id, name: p.name, plan: p.plan, underlay: p.underlay, chat: p.chat, updatedAt: Date.now() };
+    const parentId = all[id] ? all[id].parentId : p.parentId;
+    all[id] = { id, name: p.name, plan: p.plan, underlay: p.underlay, chat: p.chat, updatedAt: Date.now(), parentId };
     lsWrite(all);
     return id;
   }
@@ -107,6 +114,7 @@ export async function saveProject(p: { id: string | null; name: string; plan: Pl
       throw new ConflictError(cur.data().updatedBy);
     }
     tx.set(ref, {
+      parentId: (cur.exists() ? cur.data().parentId : p.parentId) ?? null, // saving never changes where a design sits in the tree
       name: p.name,
       plan: p.plan,
       chat: p.chat.slice(-40),
@@ -123,7 +131,11 @@ export async function saveProject(p: { id: string | null; name: string; plan: Pl
   return id;
 }
 
+// designs this tab deleted itself, so its own watcher doesn't report "deleted on another device"
+const selfDeleted = new Set<string>();
+
 export async function deleteProject(id: string) {
+  selfDeleted.add(id);
   if (!firebaseConfigured) {
     const all = lsAll();
     delete all[id];
@@ -132,6 +144,46 @@ export async function deleteProject(id: string) {
   }
   await deleteDoc(doc(db!, 'projects', id, 'assets', 'underlay')).catch(() => {});
   await deleteDoc(doc(db!, 'projects', id));
+}
+
+// ---------- Sub designs (forks) ----------
+type DesignContent = { name: string; plan: Plan; underlay: Underlay | null; chat: ChatMessage[] };
+
+/** All designs below `id` in the tree (children, grandchildren…), deepest first. */
+export function descendantsOf(id: string, list: ProjectSummary[]): ProjectSummary[] {
+  const out: ProjectSummary[] = [];
+  const walk = (pid: string) => {
+    for (const c of list) if (c.parentId === pid && c.id !== id && !out.includes(c)) { walk(c.id); out.push(c); }
+  };
+  walk(id);
+  return out;
+}
+
+/** Makes a sub design of `parentId` holding `content` (the parent's current state). Returns the new design's id. */
+export async function forkProject(parentId: string, name: string, content: Omit<DesignContent, 'name'>): Promise<string> {
+  return saveProject({ id: null, name, plan: content.plan, underlay: content.underlay, chat: content.chat, parentId });
+}
+
+/**
+ * The chosen sub design replaces its parent (the parent keeps its name and place in the tree),
+ * then every sub design under the parent (the chosen one included) is deleted. Returns the parent's id.
+ */
+export async function mergeIntoParent(childId: string, child: Omit<DesignContent, 'name'>): Promise<string> {
+  const list = await listProjects();
+  const me = list.find((p) => p.id === childId);
+  const parent = me?.parentId ? list.find((p) => p.id === me.parentId) : undefined;
+  if (!me || !parent) throw new Error('This design has no parent to merge into.');
+  knownRev.delete(parent.id); // merging deliberately replaces whatever the parent holds now
+  await saveProject({ id: parent.id, name: parent.name, plan: child.plan, underlay: child.underlay, chat: child.chat });
+  for (const d of descendantsOf(parent.id, list)) await deleteProject(d.id);
+  return parent.id;
+}
+
+/** Deletes a design together with all of its sub designs. */
+export async function deleteTree(id: string) {
+  const list = await listProjects();
+  for (const d of descendantsOf(id, list)) await deleteProject(d.id);
+  await deleteProject(id);
 }
 
 // ---------- People allowed to use the app ----------
