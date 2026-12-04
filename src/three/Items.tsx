@@ -19,10 +19,29 @@ export function Items() {
 
 const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
+/** Height an item stands at: its fixed mount height, or the top of a surface (TV unit, dresser…) it's placed on. */
+export function baseHeight(item: Item, items: Item[]): number {
+  const entry = CATALOG_BY_KEY[item.type];
+  if (entry?.elevation != null) return entry.elevation;
+  if (!entry?.onSurface) return 0;
+  let top = 0;
+  for (const o of items) {
+    if (o.id === item.id || !CATALOG_BY_KEY[o.type]?.surface) continue;
+    const { w, d, h } = itemSize(o);
+    // item centre in the other item's local (unrotated) frame
+    const a = (o.rotation * Math.PI) / 180;
+    const dx = item.x - o.x, dz = item.z - o.z;
+    const lx = dx * Math.cos(a) - dz * Math.sin(a), lz = dx * Math.sin(a) + dz * Math.cos(a);
+    if (Math.abs(lx) <= w / 2 && Math.abs(lz) <= d / 2) top = Math.max(top, h);
+  }
+  return top;
+}
+
 function ItemMesh({ item }: { item: Item }) {
   const entry = CATALOG_BY_KEY[item.type];
   const selected = useStore((s) => s.selection?.kind === 'item' && s.selection.id === item.id);
   const drag = useRef<{ dx: number; dz: number; moved: boolean } | null>(null);
+  const base = useStore((s) => baseHeight(item, s.plan.items));
   if (!entry) return null;
   const { w, d, h } = itemSize(item);
   const main = item.color || entry.color;
@@ -59,7 +78,7 @@ function ItemMesh({ item }: { item: Item }) {
 
   return (
     <group
-      position={[item.x, entry.elevation ?? 0, item.z]}
+      position={[item.x, base, item.z]}
       rotation={[0, (-item.rotation * Math.PI) / 180, 0]}
       onPointerDown={onDown}
       onPointerMove={onMove}
@@ -69,7 +88,7 @@ function ItemMesh({ item }: { item: Item }) {
         <PartMesh key={i} part={part} w={w} d={d} h={h} main={main} accent={accent} selected={selected} />
       ))}
       {selected && (
-        <mesh position={[0, 0.01 - (entry.elevation ?? 0), 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <mesh position={[0, 0.01 - base, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[w + 0.1, d + 0.1]} />
           <meshBasicMaterial color="#3b82f6" transparent opacity={0.25} depthWrite={false} />
         </mesh>
