@@ -7,7 +7,7 @@ import { ImportDialog, PeopleDialog, ProjectsDialog } from './components/Dialogs
 import { Scene } from './three/Scene';
 import { requestFit, screenToFloor, snap } from './three/sceneRefs';
 import { useStore } from './store';
-import { listProjects, loadProject, saveProject } from './lib/projects';
+import { ConflictError, listProjects, loadProject, overrideRemote, saveProject, watchProject } from './lib/projects';
 import { samplePlan } from './lib/sample';
 import { aiConfigured } from './lib/ai';
 
@@ -47,6 +47,9 @@ function Workspace() {
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const mode = useStore((s) => s.mode);
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
+  const [conflict, setConflict] = useState<{ by?: string; deleted?: boolean } | null>(null);
+  const [notice, setNotice] = useState('');
+  const projectId = useStore((s) => s.projectId);
   const name = useStore((s) => s.projectName);
   const dirty = useStore((s) => s.dirty);
   const selection = useStore((s) => s.selection);
@@ -93,10 +96,31 @@ function Workspace() {
     if (it) s.dispatch([{ op: 'updateItem', id: it.id, changes: { rotation: (it.rotation + 90) % 360 } }]);
   };
 
+  // ---- someone else saved this design (another person, phone or tab): follow along, or ask if we have edits too
+  const who = (by?: string) => (by && by !== session.email ? by.split('@')[0] : 'Another device');
+  const loadLatest = async () => {
+    const id = st().projectId;
+    if (!id) return;
+    const p = await loadProject(id);
+    st().load({ id: p.id, name: p.name, plan: p.plan, underlay: p.underlay, chat: p.chat });
+    setConflict(null);
+  };
+  useEffect(() => {
+    if (!projectId || session.localMode) return;
+    return watchProject(projectId, (info) => {
+      if (info.deleted) { setConflict(info); return; }
+      if (!st().dirty && !saving.current) {
+        loadLatest()
+          .then(() => { setNotice(`${who(info.by)} just changed this design — showing the latest version.`); setTimeout(() => setNotice(''), 6000); })
+          .catch(console.error);
+      } else setConflict(info);
+    });
+  }, [projectId]);
+
   // ---- autosave, 2s after the last change
   const saving = useRef(false);
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty || conflict) return;
     const t = setTimeout(async () => {
       if (saving.current) return;
       saving.current = true;
@@ -109,8 +133,8 @@ function Workspace() {
         if (st().plan === s.plan && st().underlay === s.underlay && st().chat === s.chat && st().projectName === s.projectName) st().markSaved();
         setSaveState('saved');
       } catch (e) {
-        console.error(e);
-        setSaveState('error');
+        if (e instanceof ConflictError) { setConflict({ by: e.by }); setSaveState('saved'); }
+        else { console.error(e); setSaveState('error'); }
       } finally {
         saving.current = false;
       }
@@ -185,6 +209,22 @@ function Workspace() {
 
       {session.localMode && (
         <div className="banner">Local mode — Firebase isn't configured, so there's no login and designs are saved only in this browser. See README to set it up.</div>
+      )}
+      {notice && <div className="banner info">{notice}</div>}
+      {conflict && (
+        <div className="banner conflict">
+          {conflict.deleted ? (
+            <span>This design was deleted on another device. Your copy here won't be saved unless you keep it.</span>
+          ) : (
+            <span><b>{who(conflict.by)}</b> changed this design while you were editing it here. Which version do you want?</span>
+          )}
+          {!conflict.deleted && <button className="btn small primary" onClick={() => loadLatest().catch(console.error)}>Load the latest</button>}
+          <button className="btn small" onClick={() => {
+            if (conflict.deleted) useStore.setState({ projectId: null, dirty: true });
+            else { overrideRemote(st().projectId!); useStore.setState({ dirty: true }); }
+            setConflict(null);
+          }}>{conflict.deleted ? 'Keep it as a new design' : 'Keep mine (replaces theirs)'}</button>
+        </div>
       )}
       {!aiConfigured && <div className="banner">The AI server isn't connected yet (VITE_AI_WORKER_URL). Manual editing works; see README step 4.</div>}
 
