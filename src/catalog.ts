@@ -5,7 +5,7 @@
 //   c = 'main' (item color), 'accent', or a fixed hex color
 
 export type Part = {
-  s: 'box' | 'cyl' | 'sphere';
+  s: 'box' | 'cyl' | 'sphere' | 'pill';
   p: [number, number, number];
   d: [number, number, number];
   c?: 'main' | 'accent' | string;
@@ -31,6 +31,8 @@ export interface CatalogEntry {
 
 const box = (p: Part['p'], d: Part['d'], c: Part['c'] = 'main'): Part => ({ s: 'box', p, d, c });
 const cyl = (p: Part['p'], d: Part['d'], c: Part['c'] = 'main'): Part => ({ s: 'cyl', p, d, c });
+/** "Rectangular oval" slab: a rounded rectangle whose corner radius is 40% of the depth, so the ends stay soft when the table is made longer. */
+const pill = (p: Part['p'], d: Part['d'], c: Part['c'] = 'main'): Part => ({ s: 'pill', p, d, c });
 const sph = (p: Part['p'], d: Part['d'], c: Part['c'] = 'main'): Part => ({ s: 'sphere', p, d, c });
 
 const legs4 = (h: number, t = 0.06, c: Part['c'] = 'accent'): Part[] =>
@@ -205,6 +207,15 @@ export const CATALOG: CatalogEntry[] = [
     key: 'dining_table', name: 'Dining table', category: 'Dining', emoji: '🍽️',
     size: { w: 1.8, d: 0.9, h: 0.75 }, color: '#9c7451', accent: '#2b2b2b',
     parts: [box([0, 0.97, 0], [1, 0.06, 1]), ...legs4(0.94, 0.05)],
+  },
+  {
+    key: 'oval_table', name: 'Oval dining table (extendable)', category: 'Dining', emoji: '🍽️',
+    size: { w: 1.8, d: 0.95, h: 0.75 }, color: '#2b2d30', accent: '#1f2022',
+    parts: [
+      pill([0, 0.97, 0], [1, 0.06, 1]),
+      pill([0, 0.91, 0], [0.94, 0.06, 0.9]),
+      box([0, 0.46, 0], [0.24, 0.88, 0.34], 'accent'),
+    ],
   },
   {
     key: 'round_table', name: 'Round table', category: 'Dining', emoji: '⚪',

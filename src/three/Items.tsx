@@ -139,10 +139,31 @@ function PartMesh({ part, w, d, h, main, accent, selected }: { part: Part; w: nu
   if (part.s === 'cyl')
     return (
       <mesh position={pos} scale={[1, 1, sz / Math.max(sx, 1e-4)]} castShadow receiveShadow>
-        <cylinderGeometry args={[sx / 2, sx / 2, sy, 24]} />
+        <cylinderGeometry args={[sx / 2, sx / 2, sy, 48]} />
         {mat}
       </mesh>
     );
+  if (part.s === 'pill') {
+    const r = Math.min(sx, sz) * 0.4, ix = sx / 2 - r, iz = sz / 2 - r;
+    return (
+      <group position={pos}>
+        <mesh castShadow receiveShadow>
+          <boxGeometry args={[sx - 2 * r, sy, sz]} />
+          {mat}
+        </mesh>
+        <mesh castShadow receiveShadow>
+          <boxGeometry args={[sx, sy, sz - 2 * r]} />
+          {mat}
+        </mesh>
+        {[[-ix, -iz], [ix, -iz], [-ix, iz], [ix, iz]].map(([x, z]) => (
+          <mesh key={`${x},${z}`} position={[x, 0, z]} castShadow receiveShadow>
+            <cylinderGeometry args={[r, r, sy, 48]} />
+            {mat}
+          </mesh>
+        ))}
+      </group>
+    );
+  }
   return (
     <mesh position={pos} scale={[sx / 2, sy / 2, sz / 2]} castShadow>
       <sphereGeometry args={[1, 20, 14]} />
