@@ -32,28 +32,53 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState<string>('');
   const [err, setErr] = useState('');
   const [keep, setKeep] = useState(true);
+  const hasModel = useStore((s) => s.plan.walls.length > 0);
+  const [asNew, setAsNew] = useState(hasModel); // don't overwrite a design that already has walls unless asked
+  const [poor, setPoor] = useState(false); // the walls couldn't be measured well → offer the AI guess instead
 
   const onFile = async (f?: File) => {
     if (!f) return;
     setErr('');
+    setPoor(false);
     setBusy('Reading file…');
     try { setImg(await prepareFloorPlan(f)); } catch (e) { setErr((e as Error).message); }
     setBusy('');
   };
 
-  const buildWithAI = async () => {
+  /** Upload into a fresh design instead of replacing the open one. */
+  const startTarget = () => {
+    if (!asNew) return;
+    const st = useStore.getState();
+    st.load({ id: null, name: 'New floor plan', plan: emptyPlan(), underlay: null, chat: [] });
+  };
+
+  const buildWithAI = async (forceAI = false) => {
     if (!img) return;
     setErr('');
-    setBusy('Finding the walls…');
+    setBusy(forceAI ? 'The AI is reading your floor plan (20–60 seconds)…' : 'Finding the walls…');
     await new Promise((r) => setTimeout(r, 30)); // let the message paint before the heavy work
     try {
       // 1. walls, doors, windows and rooms are measured by code from the drawing itself
       let det: DetectResult | null = null;
-      if (img.analysis) {
+      if (img.analysis && !forceAI) {
         try { det = detectWalls(img.analysis); } catch { det = null; }
       }
+      const detArea = det ? det.rooms.reduce((s, r) => s + r.area, 0) * det.metersPerPx ** 2 : 0;
+      const good = !!det && det.walls.length >= 4 && det.rooms.length >= 2 && detArea >= 15;
+      if (!good && !forceAI) {
+        // photos of printed plans, sketches: the measurement is unreliable — don't silently build junk
+        setPoor(true);
+        setErr(
+          "I couldn't find clear walls in this image, so a model from it would be wrong. " +
+            'This happens with photos of printed plans (shadows, angle, hatched walls). Best: upload the architect\'s PDF, or a straight scan/screenshot of it. ' +
+            'Or: "Trace it myself" (draw the walls over the image), or let the AI guess (rough).',
+        );
+        setBusy('');
+        return;
+      }
+      startTarget();
       const st = useStore.getState();
-      if (det && det.walls.length >= 4 && det.rooms.length >= 1) {
+      if (det && good) {
         const toStored = img.width / img.analysis!.width; // analysis px → stored image px
         const m = det.metersPerPx;
         // 2. the AI only names the rooms (best effort — the model is usable without it)
@@ -77,8 +102,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
             `Check it against the plan image (toggle "Plan image"). Things worth fixing: building parts like the stairwell can be deleted, and door/window types can be switched by clicking them. Or just tell me, e.g. "delete the stairwell" or "the opening in the bedroom is a window".`,
         });
       } else {
-        // 3. hand sketches / photos without filled walls: fall back to letting the AI draw everything
-        setBusy("Couldn't measure walls in this image — letting the AI read it instead (20–60 seconds)…");
+        // 3. the user asked for the AI's rough guess
         const res = await extractPlanFromImage(img, hint, await getToken());
         st.dispatch([{ op: 'replacePlan', plan: res.plan }]);
         st.setUnderlay({ dataUrl: img.dataUrl, widthPx: img.width, heightPx: img.height, metersPerPixel: res.metersPerPixel, originX: 0, originZ: 0, opacity: 0.5, visible: keep });
@@ -94,6 +118,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
 
   const traceOnly = () => {
     if (!img) return;
+    startTarget();
     const mpp = parseFloat(prompt('How many meters wide is the whole image? (estimate — you can adjust later)', '15') || '15') / img.width;
     useStore.getState().setUnderlay({ dataUrl: img.dataUrl, widthPx: img.width, heightPx: img.height, metersPerPixel: mpp, originX: 0, originZ: 0, opacity: 0.6, visible: true });
     useStore.getState().setMode('wall');
@@ -112,11 +137,15 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         <textarea rows={2} dir="auto" value={hint} onChange={(e) => setHint(e.target.value)} placeholder="e.g. Apartment is about 95 m². The living room is 5.4 m wide. Ignore the furniture drawn in the plan." />
       </label>
       <label className="check"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Show the plan image under the 3D model</label>
+      {hasModel && (
+        <label className="check"><input type="checkbox" checked={!asNew} onChange={(e) => setAsNew(!e.target.checked)} /> Replace the open design (otherwise a new design is made)</label>
+      )}
       {busy && <p className="busy">{busy}</p>}
       {err && <p className="error">{err}</p>}
       <div className="row end">
         <button className="btn" disabled={!img || !!busy} onClick={traceOnly}>Trace it myself</button>
-        <button className="btn primary" disabled={!img || !!busy} onClick={buildWithAI}>✨ Build 3D model</button>
+        {poor && <button className="btn" disabled={!img || !!busy} onClick={() => buildWithAI(true)}>Let the AI guess</button>}
+        <button className="btn primary" disabled={!img || !!busy} onClick={() => buildWithAI()}>✨ Build 3D model</button>
       </div>
     </Modal>
   );
