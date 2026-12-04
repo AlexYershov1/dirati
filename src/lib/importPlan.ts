@@ -7,16 +7,27 @@ export interface PreparedImage {
   dataUrl: string; // JPEG, small enough to store (< ~900KB) and send to the AI
   width: number;
   height: number;
+  /** Full-resolution grayscale copy for wall detection (not stored). */
+  analysis?: { gray: Uint8Array; width: number; height: number; paperMetersPerPx?: number };
+}
+
+function grayOf(c: HTMLCanvasElement) {
+  const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+  const g = new Uint8Array(c.width * c.height);
+  for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+  return g;
 }
 
 /** Turn an uploaded PDF (first page) or image into a downscaled JPEG. */
 export async function prepareFloorPlan(file: File, page = 1): Promise<PreparedImage> {
   let canvas: HTMLCanvasElement;
+  let paperMetersPerPx: number | undefined;
   if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
     const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
     const pg = await pdf.getPage(Math.min(page, pdf.numPages));
     const base = pg.getViewport({ scale: 1 });
     const scale = 2400 / Math.max(base.width, base.height);
+    paperMetersPerPx = 0.0254 / 72 / scale; // PDF units are 1/72 inch
     const vp = pg.getViewport({ scale });
     canvas = document.createElement('canvas');
     canvas.width = Math.round(vp.width);
@@ -35,7 +46,17 @@ export async function prepareFloorPlan(file: File, page = 1): Promise<PreparedIm
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0);
   }
-  return shrink(canvas, 1800);
+  // analysis copy: at most ~3000px on the long side
+  const a = Math.min(1, 3000 / Math.max(canvas.width, canvas.height));
+  let ac = canvas;
+  if (a < 1) {
+    ac = document.createElement('canvas');
+    ac.width = Math.round(canvas.width * a); ac.height = Math.round(canvas.height * a);
+    ac.getContext('2d')!.drawImage(canvas, 0, 0, ac.width, ac.height);
+  }
+  const out = shrink(canvas, 1800);
+  out.analysis = { gray: grayOf(ac), width: ac.width, height: ac.height, paperMetersPerPx: paperMetersPerPx && paperMetersPerPx / a };
+  return out;
 }
 
 function loadImage(src: string) {
