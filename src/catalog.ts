@@ -22,6 +22,8 @@ export interface CatalogEntry {
   emoji: string;
   wallMounted?: boolean; // y offset applied (e.g. wall cabinets)
   elevation?: number; // meters above floor
+  surface?: boolean; // other things (a TV, a lamp…) can stand on top of it
+  onSurface?: boolean; // stands on top of a surface item when placed over one
 }
 
 const box = (p: Part['p'], d: Part['d'], c: Part['c'] = 'main'): Part => ({ s: 'box', p, d, c });
@@ -76,12 +78,24 @@ export const CATALOG: CatalogEntry[] = [
     parts: [box([0, 0.94, 0], [1, 0.12, 1]), ...legs4(0.9, 0.05)],
   },
   {
-    key: 'tv_unit', name: 'TV unit + TV', category: 'Living', emoji: '📺',
-    size: { w: 1.8, d: 0.45, h: 1.25 }, color: '#f2efe9', accent: '#111111',
+    key: 'tv_cabinet', name: 'TV unit', category: 'Living', emoji: '🗄️',
+    size: { w: 1.8, d: 0.42, h: 0.5 }, color: '#f2efe9', accent: '#b9b2a6', surface: true,
     parts: [
-      box([0, 0.18, 0], [1, 0.36, 1]),
-      box([0, 0.7, 0.1], [0.7, 0.62, 0.08], 'accent'),
-      box([0, 0.4, 0.1], [0.1, 0.06, 0.3], 'accent'),
+      box([0, 0.55, 0], [1, 0.9, 1]),
+      box([0, 0.05, 0], [0.96, 0.1, 0.9], 'accent'),
+      box([-0.25, 0.55, 0.5], [0.48, 0.8, 0.02], 'main'),
+      box([0.25, 0.55, 0.5], [0.48, 0.8, 0.02], 'main'),
+      box([0, 0.55, 0.51], [0.004, 0.8, 0.02], 'accent'),
+    ],
+  },
+  {
+    key: 'tv', name: 'TV (55")', category: 'Living', emoji: '📺',
+    size: { w: 1.23, d: 0.25, h: 0.78 }, color: '#111111', accent: '#2b2b2b', onSurface: true,
+    parts: [
+      box([0, 0.015, 0], [0.4, 0.03, 1], 'accent'),
+      box([0, 0.08, -0.1], [0.08, 0.12, 0.2], 'accent'),
+      box([0, 0.56, -0.1], [1, 0.88, 0.24], 'accent'),
+      box([0, 0.56, 0.03], [0.97, 0.84, 0.02]),
     ],
   },
   {
