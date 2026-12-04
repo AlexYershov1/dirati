@@ -1,5 +1,5 @@
 import {
-  collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, serverTimestamp, setDoc, Timestamp,
+  collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, Timestamp,
 } from 'firebase/firestore';
 import { auth, db, firebaseConfigured } from './firebase';
 import { normalizePlan, newId } from './ops';
@@ -52,10 +52,41 @@ export async function loadProject(id: string): Promise<ProjectData> {
   if (!d.exists()) throw new Error('Project not found');
   const v = d.data();
   const underlay = v.underlayMeta && u.exists() ? ({ ...v.underlayMeta, dataUrl: u.data().dataUrl } as Underlay) : null;
+  knownRev.set(id, v.rev);
+  if (underlay) lastSavedUnderlay.set(id, underlay.dataUrl); // it's already stored — don't upload it again
   return { id, name: v.name, plan: normalizePlan(v.plan), underlay, chat: v.chat ?? [] };
 }
 
 let lastSavedUnderlay = new Map<string, string>();
+
+// ---------- keeping several open tabs / devices in step ----------
+// Every save writes a new random `rev`. A tab remembers the rev it last loaded or saved; if the stored rev is
+// different, someone else saved in between, so this tab must not overwrite it blindly.
+const knownRev = new Map<string, string | undefined>();
+const myRevs = new Set<string>();
+const latestRemote = new Map<string, string | undefined>();
+
+export class ConflictError extends Error {
+  constructor(public by?: string) { super('This design was changed somewhere else.'); }
+}
+
+/** Calls onRemote when someone else (another person, device or tab) saves this design. Returns unsubscribe. */
+export function watchProject(id: string, onRemote: (info: { by?: string; deleted?: boolean }) => void): () => void {
+  if (!firebaseConfigured) return () => {};
+  return onSnapshot(doc(db!, 'projects', id), (snap) => {
+    if (snap.metadata.hasPendingWrites) return;
+    if (!snap.exists()) { onRemote({ deleted: true }); return; }
+    const v = snap.data();
+    latestRemote.set(id, v.rev);
+    if (!knownRev.has(id) || v.rev === knownRev.get(id) || (v.rev && myRevs.has(v.rev))) return;
+    onRemote({ by: v.updatedBy });
+  }, () => {});
+}
+
+/** "Keep mine": the next save may overwrite the other version. */
+export function overrideRemote(id: string) {
+  knownRev.set(id, latestRemote.get(id));
+}
 
 export async function saveProject(p: { id: string | null; name: string; plan: Plan; underlay: Underlay | null; chat: ChatMessage[] }): Promise<string> {
   const id = p.id ?? newId('p');
@@ -66,19 +97,29 @@ export async function saveProject(p: { id: string | null; name: string; plan: Pl
     return id;
   }
   const { dataUrl, ...underlayMeta } = p.underlay ?? ({} as Partial<Underlay>);
-  await setDoc(doc(db!, 'projects', id), {
-    name: p.name,
-    plan: p.plan,
-    chat: p.chat.slice(-40),
-    underlayMeta: p.underlay ? underlayMeta : null,
-    updatedAt: serverTimestamp(),
-    updatedBy: auth?.currentUser?.email ?? null,
-  }, { merge: false });
-  // only upload the (large) image when it changed
-  if (dataUrl && lastSavedUnderlay.get(id) !== dataUrl) {
-    await setDoc(doc(db!, 'projects', id, 'assets', 'underlay'), { dataUrl });
-    lastSavedUnderlay.set(id, dataUrl);
-  }
+  const ref = doc(db!, 'projects', id);
+  const rev = newId('v');
+  myRevs.add(rev);
+  await runTransaction(db!, async (tx) => {
+    const cur = await tx.get(ref);
+    if (cur.exists() && knownRev.has(id) && cur.data().rev !== knownRev.get(id)) {
+      latestRemote.set(id, cur.data().rev);
+      throw new ConflictError(cur.data().updatedBy);
+    }
+    tx.set(ref, {
+      name: p.name,
+      plan: p.plan,
+      chat: p.chat.slice(-40),
+      underlayMeta: p.underlay ? underlayMeta : null,
+      updatedAt: serverTimestamp(),
+      updatedBy: auth?.currentUser?.email ?? null,
+      rev,
+    });
+    // only upload the (large) image when it changed; same transaction, so other devices never see a half-saved design
+    if (dataUrl && lastSavedUnderlay.get(id) !== dataUrl) tx.set(doc(db!, 'projects', id, 'assets', 'underlay'), { dataUrl });
+  });
+  knownRev.set(id, rev);
+  if (dataUrl) lastSavedUnderlay.set(id, dataUrl);
   return id;
 }
 
