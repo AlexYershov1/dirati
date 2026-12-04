@@ -33,7 +33,7 @@ export function ChatPanel() {
     if (!msg || busy) return;
     setText('');
     const st = useStore.getState();
-    const history = st.chat;
+    const history = st.chat.filter((m) => !m.error);
     pushChat({ role: 'user', text: msg });
     setBusy(true);
     try {

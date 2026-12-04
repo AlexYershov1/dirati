@@ -178,12 +178,45 @@ export function planBounds(p: Plan) {
 }
 
 /** A compact text description of the plan for the AI (ids + geometry, rounded). */
+function pointInPoly(x: number, z: number, poly: { x: number; z: number }[]) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+export function roomAt(p: Plan, x: number, z: number): Room | undefined {
+  return p.rooms.find((rm) => pointInPoly(x, z, rm.polygon));
+}
+
+/** Names of the spaces on each side of a wall, sampled at several points along it ("outside" if none). */
+function wallSides(p: Plan, w: Wall): string[] {
+  const len = wallLength(w) || 1;
+  const nx = -(w.b.z - w.a.z) / len, nz = (w.b.x - w.a.x) / len;
+  const d = w.thickness / 2 + 0.2;
+  const names = new Set<string>();
+  for (const t of [0.25, 0.5, 0.75]) {
+    const mx = w.a.x + (w.b.x - w.a.x) * t, mz = w.a.z + (w.b.z - w.a.z) * t;
+    for (const s of [1, -1]) names.add(roomAt(p, mx + nx * d * s, mz + nz * d * s)?.name ?? 'outside');
+  }
+  return [...names];
+}
+
 export function planForAI(p: Plan) {
   const r = (n: number) => Math.round(n * 100) / 100;
+  const dir = (w: Wall) => (Math.abs(w.b.x - w.a.x) >= Math.abs(w.b.z - w.a.z) ? 'east-west' : 'north-south');
   return {
-    walls: p.walls.map((w) => ({ id: w.id, a: { x: r(w.a.x), z: r(w.a.z) }, b: { x: r(w.b.x), z: r(w.b.z) }, len: r(wallLength(w)), thickness: w.thickness, height: w.height, color: w.color, exterior: w.exterior })),
-    openings: p.openings.map((o) => ({ ...o, offset: r(o.offset) })),
+    walls: p.walls.map((w) => ({
+      id: w.id, a: { x: r(w.a.x), z: r(w.a.z) }, b: { x: r(w.b.x), z: r(w.b.z) }, len: r(wallLength(w)), runs: dir(w),
+      between: wallSides(p, w), thickness: w.thickness, height: w.height, color: w.color, exterior: w.exterior,
+    })),
+    openings: p.openings.map((o) => {
+      const w = p.walls.find((x) => x.id === o.wallId);
+      return { ...o, offset: r(o.offset), between: w ? wallSides(p, w) : undefined };
+    }),
     rooms: p.rooms.map((rm) => ({ ...rm, polygon: rm.polygon.map((v) => ({ x: r(v.x), z: r(v.z) })) })),
-    items: p.items.map((i) => ({ ...i, x: r(i.x), z: r(i.z) })),
+    items: p.items.map((i) => ({ ...i, x: r(i.x), z: r(i.z), room: roomAt(p, i.x, i.z)?.name })),
   };
 }

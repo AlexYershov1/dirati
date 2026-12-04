@@ -161,28 +161,46 @@ async function askJSON(env: Env, system: string, userContent: { text: string; im
   const endpoint = provider === 'groq' ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://api.x.ai/v1/chat/completions';
   const key = provider === 'groq' ? env.GROQ_API_KEY : env.XAI_API_KEY;
   if (!key) throw new HttpError(500, `${provider.toUpperCase()}_API_KEY is not set on the worker`);
-  const parts: unknown[] = [{ type: 'text', text: `${userContent.text}\n\nRespond ONLY with a JSON object matching this JSON schema:\n${JSON.stringify(tool.schema)}` }];
+  const parts: unknown[] = [{ type: 'text', text: `${userContent.text}\n\nRespond ONLY with a JSON object matching this JSON schema (no markdown, no comments):\n${JSON.stringify(tool.schema)}` }];
   if (userContent.imageDataUrl) parts.unshift({ type: 'image_url', image_url: { url: userContent.imageDataUrl } });
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-    body: JSON.stringify({
-      model,
-      max_tokens: provider === 'groq' ? Math.min(maxTokens, 8192) : maxTokens,
-      response_format: { type: 'json_object' },
-      // Groq reasoning models must not return raw <think> text in JSON mode
-      ...(provider === 'groq' ? { reasoning_format: 'parsed' } : {}),
-      messages: [{ role: 'system', content: system }, { role: 'user', content: parts }],
-    }),
-  });
-  const data = (await res.json()) as any;
-  if (!res.ok) throw new HttpError(502, `AI error: ${data?.error?.message || res.status}`);
-  const text: string = data.choices?.[0]?.message?.content || '';
-  try {
-    return JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
-  } catch {
-    throw new HttpError(502, 'The AI returned something that is not valid JSON — try again');
+
+  // Groq's strict JSON mode sometimes rejects a generation ("Failed to generate JSON").
+  // Try strict mode first, then retry once in free-text mode and parse the JSON out ourselves.
+  let lastError = '';
+  for (const strict of [true, false]) {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model,
+        max_tokens: provider === 'groq' ? Math.min(maxTokens, 8192) : maxTokens,
+        temperature: 0.3,
+        ...(strict ? { response_format: { type: 'json_object' } } : {}),
+        // Groq reasoning models: keep the thinking out of the answer
+        ...(provider === 'groq' ? { reasoning_format: strict ? 'parsed' : 'hidden' } : {}),
+        messages: [{ role: 'system', content: system }, { role: 'user', content: parts }],
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as any;
+    if (!res.ok) {
+      lastError = data?.error?.message || `status ${res.status}`;
+      console.log('AI call failed', { strict, status: res.status, lastError });
+      if (res.status === 429) throw new HttpError(429, 'The free AI quota is used up for the moment — wait a minute and try again.');
+      if (res.status === 400 || res.status >= 500) continue; // bad generation or provider hiccup → retry
+      throw new HttpError(502, `AI error: ${lastError}`);
+    }
+    const parsed = parseLooseJSON(data.choices?.[0]?.message?.content || '');
+    if (parsed) return parsed;
+    lastError = 'not valid JSON';
   }
+  throw new HttpError(502, "The AI got confused by that one — please try again, maybe phrased a bit differently.");
+}
+
+function parseLooseJSON(text: string): any | null {
+  const cleaned = text.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '');
+  const start = cleaned.indexOf('{'), end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try { return JSON.parse(cleaned.slice(start, end + 1)); } catch { return null; }
 }
 
 // ============================================================ /api/extract
@@ -314,7 +332,16 @@ async function extract(body: Record<string, unknown>, env: Env) {
 
 const EDIT_SYSTEM = `You are Dirati, a friendly interior designer & architect assistant inside a 3D home design app.
 The user describes changes in natural language (English, Hebrew or Russian). You change the design by returning operations.
-Always reply to the user in the SAME language they wrote in. Keep "reply" short (1-3 sentences): say what you did, or ask a question if the request is truly ambiguous.
+LANGUAGE: write "reply" in the language of the user's LATEST message (Hebrew → Hebrew, Russian → Russian, English → English). If the latest message is too short to tell (e.g. "ok", "yes"), use the language of the user's previous messages.
+Keep "reply" short (1-3 sentences): say what you did.
+
+ACT, DON'T INTERROGATE:
+- Prefer doing the most sensible thing over asking. Only ask when you really cannot pick, and then ask a concrete question with the options (e.g. "the wall between the bedroom and the living room, or the one at the bathroom?").
+- If the user confirms ("yes", "do it", "ok", "כן", "תעשה", "да") or says "try again", carry out what you proposed / what they asked in the RECENT CONVERSATION.
+- If the user has something selected and says "this", "it", "the one I selected/marked" (e.g. "שסימנתי"), act on the selected element.
+- Every wall has "between": the spaces on its two sides (room names or "outside"). Use it to find "the wall between X and Y". Openings also have "between".
+- Open-plan homes: a kitchen often has no room of its own and sits inside the living room (look at where kitchen items are - every item has "room"). If two spaces are already one room with no wall between them, say so plainly in one sentence and offer a useful alternative (e.g. removing a nearby wall, or adding a kitchen island as a divider).
+- Never remove exterior walls (exterior: true) unless the user explicitly asks for that specific outer wall.
 
 COORDINATES: meters. Floor plane is x (east, to the right on the plan) and z (south, DOWN the plan image). North = smaller z = top of the plan.
 Wall: segment a->b, thickness, height, color. Opening (door/window/opening) sits on a wall: offset = meters from wall.a to the opening's CENTER.
