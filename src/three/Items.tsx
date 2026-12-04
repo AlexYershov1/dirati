@@ -22,6 +22,7 @@ const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 /** Height an item stands at: its fixed mount height, or the top of a surface (TV unit, dresser…) it's placed on. */
 export function baseHeight(item: Item, items: Item[]): number {
   const entry = CATALOG_BY_KEY[item.type];
+  if (item.elevation != null) return item.elevation;
   if (entry?.elevation != null) return entry.elevation;
   if (entry?.inNiche) {
     const host = nicheHost(item, items);

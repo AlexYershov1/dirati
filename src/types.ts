@@ -51,6 +51,8 @@ export interface Item {
   flip?: boolean;
   /** Corner sofa: depth of the main seat (m); the item's depth is the length of the L's short side. */
   seatDepth?: number;
+  /** Height above the floor (m), overriding the catalog default — e.g. a shelf hung on the wall. */
+  elevation?: number;
   // Optional override of catalog size (meters)
   size?: { w: number; d: number; h: number };
   label?: string;

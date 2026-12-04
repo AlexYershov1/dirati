@@ -53,6 +53,7 @@ function normItem(i: Partial<Item> & { type: string; x: number; z: number }): It
     ...(i.accent ? { accent: i.accent } : {}),
     ...(i.flip ? { flip: true } : {}),
     ...(i.seatDepth ? { seatDepth: clampNum(i.seatDepth, 0.6, 0.2, 3) } : {}),
+    ...(i.elevation != null && Number.isFinite(i.elevation) ? { elevation: clampNum(i.elevation, 0, 0, 3) } : {}),
     ...(i.size ? { size: i.size } : {}),
     ...(i.label ? { label: i.label } : {}),
   };

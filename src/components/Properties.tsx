@@ -134,6 +134,9 @@ export function Properties() {
           <button className="btn small" onClick={() => upd({ rotation: (it.rotation + 90) % 360 })}>↻ 90°</button>
           <button className="btn small" title="Mirror left-right" onClick={() => upd({ flip: !it.flip })}>⇋ Mirror</button>
         </div>
+        <div className="row">
+          <Num label="Above floor" value={it.elevation ?? entry?.elevation ?? 0} onChange={(elevation) => upd({ elevation })} />
+        </div>
         <div className="label">Color</div>
         <Swatches value={it.color || entry?.color} onPick={(color) => upd({ color })} />
         {entry?.accent && (
