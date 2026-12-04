@@ -65,6 +65,16 @@ function normRoom(r: Partial<Room> & { name: string; polygon: Room['polygon'] })
   };
 }
 
+/** The old combined "TV unit + TV" (key tv_unit) became two separate items: a TV unit and a TV standing on it. */
+function splitOldTvUnit(i: Item): Item[] {
+  if (i?.type !== 'tv_unit') return [i];
+  const w = i.size?.w;
+  return [
+    { ...i, type: 'tv_cabinet', size: w ? { w, d: 0.42, h: 0.5 } : undefined },
+    { id: newId('i'), type: 'tv', x: i.x, z: i.z, rotation: i.rotation },
+  ];
+}
+
 export function normalizePlan(p: Partial<Plan> | null | undefined): Plan {
   const walls = (p?.walls ?? []).filter((w) => w?.a && w?.b).map(normWall);
   const byId = new Map(walls.map((w) => [w.id, w]));
@@ -73,7 +83,7 @@ export function normalizePlan(p: Partial<Plan> | null | undefined): Plan {
     walls,
     openings: (p?.openings ?? []).filter((o) => o && byId.has(o.wallId)).map((o) => normOpening(o, byId.get(o.wallId))),
     rooms: (p?.rooms ?? []).filter((r) => r?.polygon?.length >= 3).map(normRoom),
-    items: (p?.items ?? []).filter((i) => i && CATALOG_BY_KEY[i.type]).map(normItem),
+    items: (p?.items ?? []).flatMap(splitOldTvUnit).filter((i) => i && CATALOG_BY_KEY[i.type]).map(normItem),
   };
 }
 
