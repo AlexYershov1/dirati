@@ -1,7 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useStore } from '../store';
 import { prepareFloorPlan, type PreparedImage } from '../lib/importPlan';
-import { extractPlanFromImage } from '../lib/ai';
+import { extractPlanFromImage, nameRooms } from '../lib/ai';
+import { detectWalls, type DetectResult } from '../lib/detectWalls';
+import { planFromDetection, type RoomLabel } from '../lib/planFromDetection';
 import { addPerson, deleteProject, listPeople, listProjects, loadProject, removePerson, type AllowedPerson, type ProjectSummary } from '../lib/projects';
 import { emptyPlan } from '../types';
 import { samplePlan } from '../lib/sample';
@@ -42,13 +44,46 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   const buildWithAI = async () => {
     if (!img) return;
     setErr('');
-    setBusy('The AI is reading your floor plan — this takes 20–60 seconds…');
+    setBusy('Finding the walls…');
+    await new Promise((r) => setTimeout(r, 30)); // let the message paint before the heavy work
     try {
-      const res = await extractPlanFromImage(img, hint, await getToken());
+      // 1. walls, doors, windows and rooms are measured by code from the drawing itself
+      let det: DetectResult | null = null;
+      if (img.analysis) {
+        try { det = detectWalls(img.analysis); } catch { det = null; }
+      }
       const st = useStore.getState();
-      st.dispatch([{ op: 'replacePlan', plan: res.plan }]);
-      st.setUnderlay({ dataUrl: img.dataUrl, widthPx: img.width, heightPx: img.height, metersPerPixel: res.metersPerPixel, originX: 0, originZ: 0, opacity: 0.5, visible: keep });
-      if (res.notes) st.pushChat({ role: 'assistant', text: `I built the model from your plan. ${res.notes}\n\nTip: toggle "Plan image" to compare, and tell me what to fix.` });
+      if (det && det.walls.length >= 4 && det.rooms.length >= 1) {
+        const toStored = img.width / img.analysis!.width; // analysis px → stored image px
+        const m = det.metersPerPx;
+        // 2. the AI only names the rooms (best effort — the model is usable without it)
+        let labels: (RoomLabel | undefined)[] = [];
+        setBusy('Found the walls — asking the AI to name the rooms…');
+        try {
+          const req = det.rooms.map((rm, i) => {
+            const xs = rm.polygon.map((p) => p.x), ys = rm.polygon.map((p) => p.y);
+            return { n: i + 1, x: rm.center.x * toStored, y: rm.center.y * toStored, areaM2: rm.area * m * m, widthM: (Math.max(...xs) - Math.min(...xs)) * m, depthM: (Math.max(...ys) - Math.min(...ys)) * m };
+          });
+          const res = await nameRooms(img, req, hint, await getToken());
+          labels = det.rooms.map((_, i) => res.rooms.find((x) => Number(x.n) === i + 1));
+        } catch { /* keep "Room 1, 2, …" */ }
+        const plan = planFromDetection(det, labels);
+        st.dispatch([{ op: 'replacePlan', plan }]);
+        st.setUnderlay({ dataUrl: img.dataUrl, widthPx: img.width, heightPx: img.height, metersPerPixel: m / toStored, originX: 0, originZ: 0, opacity: 0.5, visible: keep });
+        const area = det.rooms.reduce((s, r) => s + r.area, 0) * m * m;
+        st.pushChat({
+          role: 'assistant',
+          text: `I measured your plan: ${plan.walls.length} wall pieces, ${plan.openings.length} doors/windows and ${plan.rooms.length} spaces (~${Math.round(area)} m² of floor). ${det.scaleNote}\n\n` +
+            `Check it against the plan image (toggle "Plan image"). Things worth fixing: building parts like the stairwell can be deleted, and door/window types can be switched by clicking them. Or just tell me, e.g. "delete the stairwell" or "the opening in the bedroom is a window".`,
+        });
+      } else {
+        // 3. hand sketches / photos without filled walls: fall back to letting the AI draw everything
+        setBusy("Couldn't measure walls in this image — letting the AI read it instead (20–60 seconds)…");
+        const res = await extractPlanFromImage(img, hint, await getToken());
+        st.dispatch([{ op: 'replacePlan', plan: res.plan }]);
+        st.setUnderlay({ dataUrl: img.dataUrl, widthPx: img.width, heightPx: img.height, metersPerPixel: res.metersPerPixel, originX: 0, originZ: 0, opacity: 0.5, visible: keep });
+        if (res.notes) st.pushChat({ role: 'assistant', text: `I built the model from your plan. ${res.notes}\n\nThis was an AI guess (the image had no clear wall fill), so check it against the plan image and tell me what to fix.` });
+      }
       requestFit();
       onClose();
     } catch (e) {
@@ -81,7 +116,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
       {err && <p className="error">{err}</p>}
       <div className="row end">
         <button className="btn" disabled={!img || !!busy} onClick={traceOnly}>Trace it myself</button>
-        <button className="btn primary" disabled={!img || !!busy} onClick={buildWithAI}>✨ Build 3D with AI</button>
+        <button className="btn primary" disabled={!img || !!busy} onClick={buildWithAI}>✨ Build 3D model</button>
       </div>
     </Modal>
   );
